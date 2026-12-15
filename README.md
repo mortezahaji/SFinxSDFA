@@ -39,15 +39,44 @@ if (!requireNamespace("remotes", quietly = TRUE)) {
 remotes::install_github("mortezahaji/SFinxSDFA")
 ```
 
+## Included synthetic tissue dataset
+
+The package includes one simulated tissue section with an irregular outline, an interior gap, and two regions where the scores have opposite relationships. The simulated association is positive in the upper-left, negative on the right, and weaker away from those regions. This lets you compare the fitted surface with a known coefficient. Despite their names, neither simulated score measures real pathway activity.
+
+```r
+data("synthetic_tissue", package = "SFinxSDFA")
+dim(synthetic_tissue$spots)      # 541 x 6
+dim(synthetic_tissue$mask)       # 180 x 180
+dim(synthetic_tissue$true_beta)  # 180 x 180
+head(synthetic_tissue$spots)
+```
+
+Each row of `synthetic_tissue$spots` is one simulated measurement spot:
+
+| Column | Meaning |
+| --- | --- |
+| `spot_id` | Unique synthetic spot identifier. |
+| `Longitude` | Horizontal position in simulated units, not geographic longitude. |
+| `Latitude` | Vertical position in simulated units, not geographic latitude. |
+| `Neutrophil_activation` | Standardized synthetic predictor score with spatial hotspots. |
+| `Lupus_nephritis` | Standardized synthetic response score, generated from a smooth baseline, the predictor multiplied by a spatially varying coefficient, and noise. |
+| `true_beta` | Known local slope at the spot on the standardized response scale; used for comparison only, never for fitting. |
+
+The list also stores a **180 × 180** logical `mask` (`TRUE` is tissue), a matching `true_beta` raster (`NA` off tissue), image `bounds` of `c(0, 100, 0, 100)` in xmin/xmax/ymin/ymax order, and the simulation `seed` (2026). In both rasters, row 1 is at the top and columns increase left to right. The fitted coefficient surfaces use a separate **65 × 65** grid, with rows indexing longitude and columns indexing latitude.
+
 ## Reproduce the example figures
 
-Install the optional figure dependency with `install.packages("plot3D")` if needed. Then run from the repository root:
+Install the package first and install `plot3D` with `install.packages("plot3D")` if needed. Then run from the repository root:
 
 ```sh
 Rscript examples/run_example.R
 ```
 
-The script uses the original example's simulated coordinates and pathway scores (seed 42), plus a synthetic tissue outline with an interior gap. It writes the four PNG files shown below to `images/`. To write elsewhere, supply a directory: `Rscript examples/run_example.R output/`. These are **example figures**, not results from the manuscript's kidney sections.
+The script loads the bundled dataset, fits the model, and writes five PNGs to `images/`. To choose a different directory, run `Rscript examples/run_example.R output/`. The simulation source is in [`data-raw/synthetic_tissue.R`](data-raw/synthetic_tissue.R).
+
+**Simulated vs. fitted coefficient.** The plots use the same color scale, with positive and negative regions shown in contrasting colors.
+
+![Known and fitted spatial coefficients on one color scale](images/Coefficient_Recovery.png)
 
 | Figure | Output |
 | --- | --- |
