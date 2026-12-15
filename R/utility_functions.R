@@ -22,19 +22,22 @@ QRQ <- function(Data) {
   return(data.frame(ztran(Data)))
 }
 
+ortholog_cache <- new.env(parent = emptyenv())
+
 #' Convert Human Gene Symbols to Mouse Equivalents via HomoloGene
 #' @param gene_list Character vector of human gene symbols.
 #' @return Character vector of corresponding mouse gene symbols.
 #' @export
 convert_human_to_mouse <- function(gene_list) {
-  if (!exists("mouse_human_genes", envir = .GlobalEnv)) {
+  if (is.null(ortholog_cache$table)) {
     message("Downloading HomoloGene ortholog table from JAX...")
-    mouse_human_genes <<- utils::read.csv(
+    ortholog_cache$table <- utils::read.csv(
       "https://www.informatics.jax.org/downloads/reports/HOM_MouseHumanSequence.rpt",
       sep = "\t"
     )
   }
   
+  mouse_human_genes <- ortholog_cache$table
   output <- c()
   for (gene in gene_list) {
     class_key <- mouse_human_genes[

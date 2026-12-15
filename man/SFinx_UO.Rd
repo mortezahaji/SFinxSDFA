@@ -4,7 +4,7 @@
 \alias{SFinx_UO}
 \title{Spatial Fingerprint Unary Operator}
 \usage{
-SFinx_UO(Data, Finpre, Thresh = 1, Pos, Image, Title = "SFinx Unary Analysis")
+SFinx_UO(Data, Finpre, Thresh = 1, Pos, Image = NULL, Title = "Unary Analysis", tissue = NULL)
 }
 \arguments{
 \item{Data}{Data frame containing the target pathway enrichment/expression scores.}
@@ -18,6 +18,8 @@ SFinx_UO(Data, Finpre, Thresh = 1, Pos, Image, Title = "SFinx Unary Analysis")
 \item{Image}{Magick/raster background image object.}
 
 \item{Title}{Main plot title.}
+
+\item{tissue}{Optional registered domain from \code{tissue_domain()}.}
 }
 \value{
 A combined `ggplot` object displaying spot scores and 2D density maps.

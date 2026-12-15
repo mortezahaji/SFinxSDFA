@@ -10,8 +10,9 @@ SFinx_BO(
   Finpre2,
   Thresh = 1,
   Pos,
-  Image,
-  Title = "Binary Analysis"
+  Image = NULL,
+  Title = "Binary Analysis",
+  tissue = NULL
 )
 }
 \arguments{
@@ -28,9 +29,11 @@ SFinx_BO(
 \item{Image}{Background tissue image.}
 
 \item{Title}{Main title.}
+
+\item{tissue}{Optional registered domain from \code{tissue_domain()}.}
 }
 \value{
-List containing individual plots and combined grobs.
+List containing the individual plots, combined figure, and the Jaccard index (\code{NA} if neither fingerprint is active).
 }
 \description{
 Spatial Fingerprint Binary Operator

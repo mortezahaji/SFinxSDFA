@@ -3,42 +3,56 @@
 #' @param Data Data frame containing predictor, response, Longitude, and Latitude.
 #' @param Response Name of the response variable column.
 #' @param Predictor Name of the predictor variable column.
-#' @param k Basis dimension for tensor product splines (default 20).
+#' @param k Basis dimension per axis (default 20); reduce for smaller datasets.
 #' @param grid_n Resolution of 2D surface evaluation grid.
-#' @return List containing fitted model, spatial prediction matrices, and CI surfaces.
+#' @param tissue Optional registered domain from \code{tissue_domain()}.
+#' @return Fitted model, coordinates, coefficient and pointwise CI matrices,
+#'   significance mask and domain mask. Matrix rows are longitude, columns are
+#'   latitude. Cells outside the tissue domain are NA.
 #' @export
-FOF_fit <- function(Data, Response, Predictor, k = 20, grid_n = 50) {
-  
-  formula_str <- paste0(
-    Response, " ~ ",
-    "te(Longitude, Latitude, bs='ps', k=", k, ") + ",
-    "te(Longitude, Latitude, by=", Predictor, ", bs='ps', k=", k, ")"
-  )
-  
-  fit_model <- mgcv::bam(stats::as.formula(formula_str), data = Data, method = "REML")
-  
-  lon_vals <- seq(min(Data$Longitude), max(Data$Longitude), length.out = grid_n)
-  lat_vals <- seq(min(Data$Latitude), max(Data$Latitude), length.out = grid_n)
-  
-  pred_grid <- expand.grid(Longitude = lon_vals, Latitude = lat_vals)
-  pred_grid[[Predictor]] <- 1
-  
-  pred_se <- stats::predict(fit_model, pred_grid, type = "terms", se.fit = TRUE)
-  
-  beta_surface <- matrix(pred_se$fit[, 2], nrow = grid_n, ncol = grid_n)
-  se_surface   <- matrix(pred_se$se.fit[, 2], nrow = grid_n, ncol = grid_n)
-  
-  lower_ci <- beta_surface - 1.96 * se_surface
-  upper_ci <- beta_surface + 1.96 * se_surface
-  sig_mask <- matrix(as.numeric((lower_ci > 0) | (upper_ci < 0)), nrow = grid_n, ncol = grid_n)
-  
-  return(list(
-    model = fit_model,
-    longitude = lon_vals,
-    latitude = lat_vals,
-    beta_surface = beta_surface,
-    lower_ci = lower_ci,
-    upper_ci = upper_ci,
-    significance_mask = sig_mask
-  ))
+FOF_fit <- function(Data, Response, Predictor, k = 20, grid_n = 50, tissue = NULL) {
+  cols <- c("Longitude", "Latitude", Response, Predictor)
+  if (length(cols) != 4L || anyDuplicated(cols) || !all(cols %in% names(Data)) ||
+      !all(vapply(Data[cols], is.numeric, logical(1)))) {
+    stop("Supply distinct numeric response, predictor, Longitude and Latitude columns.")
+  }
+  if (length(k) != 1L || !is.finite(k) || k < 4 || k != floor(k) ||
+      length(grid_n) != 1L || !is.finite(grid_n) || grid_n < 2 || grid_n != floor(grid_n)) {
+    stop("k must be an integer >= 4; grid_n must be an integer >= 2.")
+  }
+  keep <- in_tissue(Data$Longitude, Data$Latitude, tissue) &
+    is.finite(Data[[Response]]) & is.finite(Data[[Predictor]])
+  input <- Data[keep, cols, drop = FALSE]
+  if (nrow(input) < 2 * k^2) {
+    stop("Too few in-domain observations for this basis size; reduce k.")
+  }
+  # Construct the formula from names rather than interpolating executable text.
+  x <- as.name("Longitude")
+  y <- as.name("Latitude")
+  baseline <- call("te", x, y, bs = "ps", k = k)
+  slope <- call("te", x, y, by = as.name(Predictor), bs = "ps", k = k)
+  formula <- stats::as.formula(call("~", as.name(Response), call("+", baseline, slope)))
+  model <- mgcv::bam(formula, data = input, method = "REML")
+
+  b <- operator_bounds(data.frame(X = input$Longitude, Y = input$Latitude), tissue)
+  lon <- seq(b[1], b[2], length.out = grid_n)
+  lat <- seq(b[3], b[4], length.out = grid_n)
+  grid <- expand.grid(Longitude = lon, Latitude = lat)
+  grid[[Predictor]] <- 1
+  inside <- in_tissue(grid$Longitude, grid$Latitude, tissue)
+  if (!any(inside)) stop("No prediction cells fall inside tissue; increase grid_n.")
+  pr <- stats::predict(model, grid[inside, , drop = FALSE], type = "terms", se.fit = TRUE)
+  by_term <- which(vapply(model$smooth, function(s) identical(s$by, Predictor), logical(1)))
+  if (length(by_term) != 1L) stop("Could not identify the spatially varying predictor term.")
+  label <- model$smooth[[by_term]]$label
+  beta <- se <- rep(NA_real_, nrow(grid))
+  beta[inside] <- pr$fit[, label]
+  se[inside] <- pr$se.fit[, label]
+  lower <- beta - 1.96 * se
+  upper <- beta + 1.96 * se
+  as_surface <- function(x) matrix(x, nrow = grid_n, ncol = grid_n)
+  list(model = model, longitude = lon, latitude = lat,
+       beta_surface = as_surface(beta), lower_ci = as_surface(lower),
+       upper_ci = as_surface(upper), significance_mask = as_surface(as.numeric(lower > 0 | upper < 0)),
+       domain_mask = as_surface(inside))
 }

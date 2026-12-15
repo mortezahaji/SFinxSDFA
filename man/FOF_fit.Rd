@@ -4,7 +4,7 @@
 \alias{FOF_fit}
 \title{Spatial Function-on-Function Regression (SDFA)}
 \usage{
-FOF_fit(Data, Response, Predictor, k = 20, grid_n = 50)
+FOF_fit(Data, Response, Predictor, k = 20, grid_n = 50, tissue = NULL)
 }
 \arguments{
 \item{Data}{Data frame containing predictor, response, Longitude, and Latitude.}
@@ -16,9 +16,11 @@ FOF_fit(Data, Response, Predictor, k = 20, grid_n = 50)
 \item{k}{Basis dimension for tensor product splines (default 20).}
 
 \item{grid_n}{Resolution of 2D surface evaluation grid.}
+
+\item{tissue}{Optional registered domain from \code{tissue_domain()}.}
 }
 \value{
-List containing fitted model, spatial prediction matrices, and CI surfaces.
+List containing fitted model, spatial prediction matrices, significance and domain masks, and pointwise confidence interval surfaces. Matrix rows index longitude and columns index latitude. Predictions outside tissue are \code{NA}.
 }
 \description{
 Spatial Function-on-Function Regression (SDFA)

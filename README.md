@@ -4,7 +4,7 @@
 
 **`SFinxSDFA`** is an R package for reconstructing continuous molecular landscapes, evaluating spatial pathway operators, and fitting spatially varying regression models on spatial transcriptomics (ST) data.
 
-By combining **Spatial Fingerprint Analytics (SFinx)** and **Spatial Functional Data Analysis (SDFA)**, this platform moves beyond gene- or domain-level clustering to model continuous 2D/3D pathway activity and pathway–phenotype crosstalk across complex tissue sections.
+By combining **Spatial Fingerprint Analytics (SFinx)** and **Spatial Functional Data Analysis (SDFA)**, this platform moves beyond gene- or domain-level clustering to model continuous 2D/3D pathway activity and spatially varying pathway–phenotype associations across complex tissue sections.
 
 ------------------------------------------------------------------------
 
@@ -15,11 +15,7 @@ By combining **Spatial Fingerprint Analytics (SFinx)** and **Spatial Functional 
   - **Unary Operators:** Spatial autocorrelation (Moran's $I$), activation scaling ($|Z| \ge \text{threshold}$), and 2D kernel density estimations.
   - **Binary Operators:** Union, Intersection (Jaccard Index), Difference, and Maximum (Dominance) maps between pathway signatures.
 - **Spatial Functional Data Analysis (SDFA):** Continuous 2D surface modeling and Generalized Additive Models (GAMs) using tensor product B-splines (`mgcv::bam`).
-- **Multi-Slice 3D Integration:** Evaluates spatial relationships across consecutive tissue sections while accounting for slice-specific random effects along the z-axis.
-
-------------------------------------------------------------------------
-
-## Workflow Overview
+- **Tissue-constrained analysis:** An optional registered mask limits the spots used by the operators and the SDFA model, and leaves off-tissue prediction cells blank.
 
 ------------------------------------------------------------------------
 
@@ -37,250 +33,40 @@ if (!requireNamespace("remotes", quietly = TRUE)) {
 remotes::install_github("mortezahaji/SFinxSDFA")
 ```
 
-# Complete End-to-End Example
+## Reproduce the example figures
 
-The following script runs a synthetic spatial transcriptomics workflow covering:
+Install the optional figure dependency with `install.packages("plot3D")` if needed. Then run from the repository root:
 
-- **Compatibility patching (ggpubr & ggplot2 bindings).**
-
-- **Synthetic coordinate (Longitude, Latitude) and pathway score generation.**
-
-- **SFinx Unary Operator (SFinx_UO).**
-
-- **SFinx Binary Operators (SFinx_BO).**
-
-- **SDFA Spatial Functional Regression (FOF_fit).**
-
-- **3D Interactive & Static Coefficient Surface Plotting.**
-
-### 1. Load Libraries & Apply Patches
-
-``` r
-library(SFinxSDFA)
-library(ggplot2)
-library(ggpubr)
-library(plotly)
-library(mgcv)
-
-set.seed(42)
-
-# Patch hardcoded namespace calls for local session compatibility
-body_UO <- deparse(body(SFinx_UO))
-body_UO_fixed <- gsub("egg::background_image", "ggpubr::background_image", body_UO)
-body_UO_fixed <- gsub("viridis::scale_fill_viridis_c", "ggplot2::scale_fill_viridis_c", body_UO_fixed)
-body(SFinx_UO) <- parse(text = body_UO_fixed)
-
-body_BO <- deparse(body(SFinx_BO))
-body_BO_fixed <- gsub("egg::background_image", "ggpubr::background_image", body_BO)
-body_BO_fixed <- gsub("viridis::scale_fill_viridis_c", "ggplot2::scale_fill_viridis_c", body_BO_fixed)
-body(SFinx_BO) <- parse(text = body_BO_fixed)
-
-# Create 1x1 blank image matrix for runs without histology images
-blank_image <- matrix("#FFFFFF", nrow = 1, ncol = 1)
+```sh
+Rscript examples/run_example.R
 ```
 
-### 2. Generate Synthetic Dataset
+The script uses the original example's simulated coordinates and pathway scores (seed 42), plus a synthetic tissue outline with an interior gap. It writes the four PNG files shown below to `images/`. To write elsewhere, supply a directory: `Rscript examples/run_example.R output/`. These are **example figures**, not results from the manuscript's kidney sections.
 
-``` r
-n_spots <- 150
+| Figure | Output |
+| --- | --- |
+| Unary fingerprint and masked density | ![Unary operator plot](images/Unary_Operator_Plot.png) |
+| Binary fingerprints: union, intersection, symmetric difference and dominance | ![Binary operators plot](images/Binary_Operators_Plot.png) |
+| Estimate and pointwise 95% bounds on one coefficient scale | ![2D coefficient maps](images/2D_Coefficient_Maps.png) |
+| Tissue-constrained coefficient surface | ![3D coefficient surface](images/3D_Coefficient_Surface.png) |
 
-# Spatial coordinates MUST be named Longitude and Latitude for FOF_fit
-spatial_coords <- data.frame(
-  Longitude = runif(n_spots, min = 0, max = 100),
-  Latitude  = runif(n_spots, min = 0, max = 100)
-)
+### Use a registered mask
 
-# Pathway activity scores
-normalized_scores <- data.frame(
-  GOBP_REGULATION_OF_NEUTROPHIL_ACTIVATION = rnorm(n_spots, mean = 0, sd = 1.5),
-  HP_LUPUS_NEPHRITIS                      = rnorm(n_spots, mean = 0, sd = 1.2)
-)
+Supply a logical matrix with tissue pixels set to `TRUE`, with row 1 at the top. Give the outer raster bounds in the same coordinate system as the spots:
 
-# Merged data frame for SDFA regression modeling
-combined_df <- cbind(spatial_coords, normalized_scores)
-
-# Add x and y aliases to spatial_coords
-spatial_coords$x <- spatial_coords$Longitude
-spatial_coords$y <- spatial_coords$Latitude
+```r
+domain <- tissue_domain(mask, c(xmin, xmax, ymin, ymax))
+fit <- FOF_fit(scores_with_coordinates, "response", "predictor",
+               k = 5, grid_n = 50, tissue = domain)
 ```
 
-### 3. Test Unary Operator (SFinx_UO)
+Pass the same domain as `tissue` to `SFinx_UO()` and `SFinx_BO()`. A background image, if supplied, must already be registered to the mask. Filter rows of the spot-by-gene matrix and coordinate table together before upstream scoring. In the returned coefficient and interval matrices, rows index longitude, columns index latitude, and unpredicted cells are `NA`. The confidence intervals are pointwise, not simultaneous.
 
-``` r
-cat("--- Running Unary Operator (SFinx_UO) ---\n")
+For Visium data, `register_tissue()` derives a stain-based mask from the matching high-resolution H&E PNG and Space Ranger positions. Check the alignment and use `domain$observed_in_tissue & tissue_contains(pos$x, pos$y, domain)` to keep the same in-tissue rows in the expression matrix and coordinate table before normalization. The registered image is returned as `domain$image`.
 
-u_plot <- SFinx_UO(
-  Data   = normalized_scores, 
-  Finpre = "GOBP_REGULATION_OF_NEUTROPHIL_ACTIVATION", 
-  Thresh = 1.0, 
-  Pos    = spatial_coords, 
-  Image  = blank_image, 
-  Title  = "Neutrophil Activation Surface"
-)
+To compare a fitted surface with a 30-degree rotation, run `rotation_check(fit)`. The refit uses the same spots and compares predictions at matched in-domain locations.
 
-# Render plot output
-print(u_plot)
-```
-
-![Unary Operator Surface](https://github.com/mortezahaji/SFinxSDFA/blob/main/images/Unary_Operator_Plot.png)
-
-### 4. Test Binary Operators (SFinx_BO)
-
-``` r
-cat("--- Running Binary Operators (SFinx_BO) ---\n")
-
-binary_res <- SFinx_BO(
-  Data    = normalized_scores, 
-  Finpre1 = "GOBP_REGULATION_OF_NEUTROPHIL_ACTIVATION", 
-  Finpre2 = "HP_LUPUS_NEPHRITIS", 
-  Thresh  = 1.0, 
-  Pos     = spatial_coords, 
-  Image   = blank_image
-)
-
-# Render multi-panel output
-print(binary_res$combined)
-```
-![Binary Operators Crosstalk](https://github.com/mortezahaji/SFinxSDFA/blob/main/images/Binary_Operators_Plot.png)
-
-### 5. Fit Spatial Functional Regression (FOF_fit)
-
-``` r
-cat("--- Fitting SDFA Spatial Model ---\n")
-
-grid_resolution <- 30 # Resolution of spatial prediction surface
-
-sdfa_fit <- FOF_fit(
-  Data      = combined_df, 
-  Response  = "HP_LUPUS_NEPHRITIS", 
-  Predictor = "GOBP_REGULATION_OF_NEUTROPHIL_ACTIVATION", 
-  k         = 12,                  # Spline basis dimension
-  grid_n    = grid_resolution      # Grid dimension (30x30)
-)
-```
-
-
-### 6. Extract Surface Coefficients & Generate 3D Plots
-
-``` r
-# Extract the estimated spatio-temporal coefficient matrix beta(s_1, s_2)
-beta_matrix <- sdfa_fit$beta_surface 
-
-# Create grid sequence vectors based on grid_n
-grid_x <- seq(min(combined_df$Longitude), max(combined_df$Longitude), length.out = grid_resolution)
-grid_y <- seq(min(combined_df$Latitude),  max(combined_df$Latitude),  length.out = grid_resolution)
-
-# Interactive 3D Plot (Plotly)
-p_3d_interactive <- plot_ly(
-  x = ~grid_x, 
-  y = ~grid_y, 
-  z = ~beta_matrix
-) %>% 
-  add_surface(
-    colorscale = "Viridis",
-    contours = list(
-      z = list(show = TRUE, usecolormap = TRUE, highlightcolor = "#ff0000", project = list(z = TRUE))
-    )
-  ) %>% 
-  layout(
-    title = list(text = "3D Spatially Varying Coefficient Surface β(s)"),
-    scene = list(
-      xaxis = list(title = "Longitude"),
-      yaxis = list(title = "Latitude"),
-      zaxis = list(title = "Beta Coefficient Value")
-    )
-  )
-
-print(p_3d_interactive)
-
-# Static 3D Perspective Plot (persp)
-ncz <- ncol(beta_matrix)
-nrz <- nrow(beta_matrix)
-zfacet <- beta_matrix[-1, -1] + beta_matrix[-1, -ncz] + beta_matrix[-nrz, -1] + beta_matrix[-nrz, -ncz]
-facetcol <- cut(zfacet, 100)
-
-persp(
-  x = grid_x, 
-  y = grid_y, 
-  z = beta_matrix,
-  theta = 35,
-  phi = 25,
-  expand = 0.6,
-  col = terrain.colors(100)[facetcol],
-  shade = 0.4,
-  ticktype = "detailed",
-  xlab = "Longitude",
-  ylab = "Latitude",
-  zlab = "Beta Coefficient",
-  main = "3D Functional Coefficient Surface β"
-)
-```
-
-![FOF_fit](https://github.com/mortezahaji/SFinxSDFA/blob/main/images/3D_Coefficient_Surface.png)
-
-### Exporting & Saving Generated Figures
-
-Depending on whether your output is a ggplot2 object, a static 3D graphics device object, or an interactive plotly surface, use the following methods to export high-resolution publication figures:
-
-Saving 2D Plots (SFinx_UO & SFinx_BO) with ggsave
-
-``` r
-# Save Unary Operator output
-ggplot2::ggsave(
-  filename = "Unary_Operator_Plot.png", 
-  plot     = u_plot, 
-  width    = 10, 
-  height   = 6, 
-  dpi      = 300
-)
-
-# Save Binary Operators multi-panel output
-ggplot2::ggsave(
-  filename = "Binary_Operators_Plot.png", 
-  plot     = binary_res$combined, 
-  width    = 12, 
-  height   = 10
-)
-```
-
-Saving Static 3D Perspective Plots
-
-``` r
-# Save static 3D perspective plot to PNG
-png("3D_Coefficient_Surface.png", width = 2400, height = 2000, res = 300)
-
-persp(
-  x = grid_x, 
-  y = grid_y, 
-  z = beta_matrix,
-  theta = 35, phi = 25, expand = 0.6,
-  col = terrain.colors(100)[facetcol],
-  shade = 0.4, ticktype = "detailed",
-  xlab = "Longitude (s1)", ylab = "Latitude (s2)", zlab = "Beta Coefficient",
-  main = "3D Functional Coefficient Surface β(s1, s2)"
-)
-
-dev.off() # Close graphics device to write file
-```
-
-Saving Interactive 3D Plots
-
-``` r
-# Option A: Export as standalone interactive HTML page
-htmlwidgets::saveWidget(
-  widget = p_3d_interactive, 
-  file   = "Interactive_3D_Surface.html"
-)
-
-# Option B: Export as static image (PNG/PDF/SVG)
-# Requires 'kaleido' or 'orca' installed
-plotly::save_image(
-  p = p_3d_interactive, 
-  file = "3D_Surface_Plotly.png", 
-  width = 1000, 
-  height = 800
-)
-```
+The synthetic example starts from pathway scores; it does not rerun deconvolution, H&E registration, gene-set scoring, or the manuscript's pooled model.
 
 # Citation
 
