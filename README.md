@@ -8,6 +8,12 @@ By combining **Spatial Fingerprint Analytics (SFinx)** and **Spatial Functional 
 
 ------------------------------------------------------------------------
 
+## Before running SFinx: normalization and batch correction
+
+We strongly recommend normalizing expression data and correcting technical batch effects during preprocessing, **before pathway scoring or multi-slice integration**. SFinx does not perform batch correction.
+
+Choose a method that matches the input needed for each step. For gene-level pathway scoring, use a normalized expression matrix with gene identifiers and apply expression-level batch correction where appropriate (for example, [ComBat](https://bioconductor.org/packages/release/bioc/html/sva.html) for known batches). [Harmony](https://portals.broadinstitute.org/harmony/reference/RunHarmony.html) and [Seurat workflows that return integrated embeddings](https://satijalab.org/seurat/articles/integration.html) can help align batches, but those embeddings should not be used as gene-expression input for pathway scoring.
+
 ## Key Capabilities
 
 - **Spatial Fingerprints (SFinx):** Quantitative, programmable representations of molecular signatures across 2D tissue spaces.
